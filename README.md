@@ -123,13 +123,13 @@ Other options:
 
 ## Performance notes
 
-On an RTX PRO 6000 Blackwell (250 W cap), the current code achieves
-roughly **1,270 GHz-days/day** in the 60–80-bit range. Per `M`-chunk
-timing is approximately:
+On an RTX PRO 6000 Blackwell (300 W), the current code achieves
+roughly **1,660 GHz-days/day** in the 60–80-bit range. Per `M`-chunk
+timing is approximately (P=31202533):
 
 ```
-sieve2:  3.13 ms/chunk (27%)
-tf:      8.37 ms/chunk (73%)
+sieve2:  2.82 ms/chunk (32%)
+tf:      6.14 ms/chunk (68%)
 ```
 
 ## Testing
