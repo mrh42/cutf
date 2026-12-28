@@ -1,5 +1,3 @@
-//#define _POSIX_C_SOURCE 199309L
-
 #include <unistd.h>
 #include <limits.h>
 
@@ -230,6 +228,12 @@ u128 run_range(uint64_t P, u128 K_lo, u128 K_hi, int devn,
     CUDA_CHECK(cudaMemcpy(d_mn, mn_products, sizeof(mn_products),
                           cudaMemcpyHostToDevice));
 
+    cudaEvent_t ev_sieve_start, ev_sieve_stop, ev_tf_start, ev_tf_stop;
+    CUDA_CHECK(cudaEventCreate(&ev_sieve_start));
+    CUDA_CHECK(cudaEventCreate(&ev_sieve_stop));
+    CUDA_CHECK(cudaEventCreate(&ev_tf_start));
+    CUDA_CHECK(cudaEventCreate(&ev_tf_stop));
+
     std::string ckpt_path = std::to_string(P) + ".ckp";
     std::vector<u128> found;
     u128 base = (K_lo / kM) * kM;
@@ -246,6 +250,12 @@ u128 run_range(uint64_t P, u128 K_lo, u128 K_hi, int devn,
     u128 last_base = base;
     double report_start = monotonic_sec();
     double run_start = report_start;
+    double sieve_ms_total = 0.0;
+    double tf_ms_total = 0.0;
+    uint64_t timing_chunks = 0;
+    double sieve_ms_report = 0.0;
+    double tf_ms_report = 0.0;
+    uint64_t chunks_report = 0;
 
     while (base < K_hi) {
         uint32_t kmod[26];
@@ -254,17 +264,31 @@ u128 run_range(uint64_t P, u128 K_lo, u128 K_hi, int devn,
         CUDA_CHECK(cudaMemcpy(d_kmod, kmod, sizeof(kmod), cudaMemcpyHostToDevice));
 
         CUDA_CHECK(cudaMemset(d_count, 0, sizeof(uint32_t)));
+        CUDA_CHECK(cudaEventRecord(ev_sieve_start, 0));
         sieve2_kernel<<<blocks, threads>>>(d_survivors, n_surv, d_xx, d_xx_offsets,
                                            d_mn, d_kmod, d_list2, d_count);
+        CUDA_CHECK(cudaEventRecord(ev_sieve_stop, 0));
         CUDA_CHECK(cudaDeviceSynchronize());
+        float sieve_ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&sieve_ms, ev_sieve_start, ev_sieve_stop));
+        sieve_ms_total += sieve_ms;
+        sieve_ms_report += sieve_ms;
 
         uint32_t n2;
         CUDA_CHECK(cudaMemcpy(&n2, d_count, sizeof(uint32_t), cudaMemcpyDeviceToHost));
 
         CUDA_CHECK(cudaMemset(d_n_found, 0, sizeof(uint32_t)));
+        CUDA_CHECK(cudaEventRecord(ev_tf_start, 0));
         tf_kernel<<<blocks, threads>>>(P, top_bit, (uint64_t)base, (uint64_t)(base >> 64),
                                         d_list2, n2, d_found, d_n_found);
+        CUDA_CHECK(cudaEventRecord(ev_tf_stop, 0));
         CUDA_CHECK(cudaDeviceSynchronize());
+        float tf_ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&tf_ms, ev_tf_start, ev_tf_stop));
+        tf_ms_total += tf_ms;
+        tf_ms_report += tf_ms;
+        ++timing_chunks;
+        ++chunks_report;
 
         uint32_t n_found;
         CUDA_CHECK(cudaMemcpy(&n_found, d_n_found, sizeof(uint32_t),
@@ -303,10 +327,39 @@ u128 run_range(uint64_t P, u128 K_lo, u128 K_hi, int devn,
             std::printf("# K: %s/%s, %.1f GHz-d/d, elapsed %.0fs\n",
                         u128_to_str(base).c_str(), u128_to_str(K_hi).c_str(),
                         ghz, now - run_start);
+
+            if (chunks_report) {
+                double sieve_avg = sieve_ms_report / double(chunks_report);
+                double tf_avg = tf_ms_report / double(chunks_report);
+                double total_avg = sieve_avg + tf_avg;
+                std::printf("# kernel timing: sieve2 %.2f ms/chunk (%.1f%%), "
+                            "tf %.2f ms/chunk (%.1f%%), %llu chunks\n",
+                            sieve_avg,
+                            total_avg ? 100.0 * sieve_avg / total_avg : 0.0,
+                            tf_avg,
+                            total_avg ? 100.0 * tf_avg / total_avg : 0.0,
+                            (unsigned long long)chunks_report);
+                sieve_ms_report = 0.0;
+                tf_ms_report = 0.0;
+                chunks_report = 0;
+            }
             report_start = now;
             last_base = base;
         }
     }
+
+    if (timing_chunks) {
+        std::printf("# total kernel timing: sieve2 %.2f ms/chunk, tf %.2f ms/chunk, "
+                    "%llu chunks (%.2fs total)\n",
+                    sieve_ms_total / double(timing_chunks),
+                    tf_ms_total / double(timing_chunks),
+                    (unsigned long long)timing_chunks,
+                    (sieve_ms_total + tf_ms_total) / 1000.0);
+    }
+    CUDA_CHECK(cudaEventDestroy(ev_sieve_start));
+    CUDA_CHECK(cudaEventDestroy(ev_sieve_stop));
+    CUDA_CHECK(cudaEventDestroy(ev_tf_start));
+    CUDA_CHECK(cudaEventDestroy(ev_tf_stop));
 
     cudaFree(d_survivors); cudaFree(d_xx); cudaFree(d_xx_offsets);
     cudaFree(d_mn); cudaFree(d_kmod); cudaFree(d_list2); cudaFree(d_count);
