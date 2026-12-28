@@ -136,14 +136,6 @@ double k_to_bit(uint64_t P, u128 K) {
     return log2(x);
 }
 
-double xxk_to_bit(uint64_t P, u128 K) {
-    if (K <= 1) return 1.0;
-    u128 Q = (u128)2 * P * K + 1;
-    int bitlen = (Q >> 64) != 0 ? 128 - __builtin_clzll((uint64_t)(Q >> 64))
-                                : 64 - __builtin_clzll((uint64_t)Q);
-    return double(bitlen);
-}
-
 double est_ghz_days(u128 delta_K) {
     return double(delta_K) / 2465155716822.9;
 }
@@ -203,6 +195,7 @@ u128 run_range(uint64_t P, u128 K_lo, u128 K_hi, int devn,
     }
 
     CUDA_CHECK(cudaSetDevice(devn));
+    CUDA_CHECK(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
     cudaDeviceProp prop;
     CUDA_CHECK(cudaGetDeviceProperties(&prop, devn));
     std::printf("# device %d: %s\n", devn, prop.name);
