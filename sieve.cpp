@@ -84,6 +84,7 @@ std::vector<uint32_t> filterChunk(const SieveTables& tables, uint64_t P,
     for (int j = 0; j < 26; ++j)
         kmod[j] = (uint32_t)(baseK % kMnGroups[j].product);
 
+    P = P;
     std::vector<uint32_t> out;
     out.reserve(tables.survivors.size() / 2);
     for (uint32_t o : tables.survivors) {

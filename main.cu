@@ -129,6 +129,7 @@ u128 k_from_bit(uint64_t P, unsigned bit) {
 }
 
 double k_to_bit(uint64_t P, u128 K) {
+    //if (K <= 1) return 1.0;
     u128 Q = (u128)2 * P * K + 1;
     double x = (double) Q;
     return log2(x);
